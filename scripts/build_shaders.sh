@@ -7,7 +7,13 @@ SHADERC="${1:?usage: build_shaders.sh /path/to/shaderc [bgfx_src_dir]}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/app/src/main/cpp/shaders"
 OUT="$SRC/compiled"
-BGFX_SRC="${2:-$ROOT/app/src/main/cpp/third_party/bgfx.cmake/bgfx/src}"
+BGFX_SRC="${2:-}"
+if [ -z "$BGFX_SRC" ]; then
+  HDR="$(find "$ROOT/app/src/main/cpp/third_party" -name bgfx_shader.sh | head -n1)"
+  [ -n "$HDR" ] || { echo "bgfx_shader.sh not found under third_party"; exit 1; }
+  BGFX_SRC="$(dirname "$HDR")"
+fi
+echo "shader include dir: $BGFX_SRC"
 
 mkdir -p "$OUT"
 
