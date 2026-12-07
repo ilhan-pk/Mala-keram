@@ -9,8 +9,13 @@ SRC="$ROOT/app/src/main/cpp/shaders"
 OUT="$SRC/compiled"
 BGFX_SRC="${2:-}"
 if [ -z "$BGFX_SRC" ]; then
-  HDR="$(find "$ROOT/app/src/main/cpp/third_party" -name bgfx_shader.sh | head -n1)"
-  [ -n "$HDR" ] || { echo "bgfx_shader.sh not found under third_party"; exit 1; }
+  HDR="$(find "$ROOT" -name bgfx_shader.sh -not -path "*/.git/*" 2>/dev/null | head -n1)"
+  if [ -z "$HDR" ]; then
+    echo "bgfx_shader.sh not found in checkout, cloning bgfx..."
+    git clone --depth 1 https://github.com/bkaradzic/bgfx.git "$ROOT/build-host/bgfx-src"
+    HDR="$ROOT/build-host/bgfx-src/src/bgfx_shader.sh"
+  fi
+  [ -f "$HDR" ] || { echo "bgfx_shader.sh still not found"; exit 1; }
   BGFX_SRC="$(dirname "$HDR")"
 fi
 echo "shader include dir: $BGFX_SRC"
