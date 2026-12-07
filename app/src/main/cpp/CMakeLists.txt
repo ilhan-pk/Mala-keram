@@ -10,8 +10,8 @@ set(CMAKE_C_FLAGS_DEBUG   "-O2 -g")
 set(CMAKE_CXX_FLAGS_DEBUG "-O2 -g")
 
 # ---------------------------------------------------------------- bgfx
-set(BGFX_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/bgfx.cmake")
-if(NOT EXISTS "${BGFX_DIR}/CMakeLists.txt")
+set(JEEP_BGFX_CMAKE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/bgfx.cmake")
+if(NOT EXISTS "${JEEP_BGFX_CMAKE_DIR}/CMakeLists.txt")
   message(FATAL_ERROR "bgfx.cmake not found. Run scripts/setup_local.sh (the GitHub workflow does this for you).")
 endif()
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/compiled/vs_lit_essl.bin.h")
@@ -23,7 +23,7 @@ set(BGFX_BUILD_EXAMPLES     OFF CACHE BOOL "" FORCE)
 set(BGFX_INSTALL            OFF CACHE BOOL "" FORCE)
 set(BGFX_CUSTOM_TARGETS     OFF CACHE BOOL "" FORCE)
 set(BGFX_BUILD_TESTS        OFF CACHE BOOL "" FORCE)
-add_subdirectory(${BGFX_DIR} bgfx EXCLUDE_FROM_ALL)
+add_subdirectory(${JEEP_BGFX_CMAKE_DIR} bgfx EXCLUDE_FROM_ALL)
 
 # ------------------------------------------------- native_app_glue
 set(APP_GLUE_DIR ${ANDROID_NDK}/sources/android/native_app_glue)
