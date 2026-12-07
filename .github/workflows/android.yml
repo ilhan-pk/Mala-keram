@@ -51,7 +51,15 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build APK
-        run: gradle --no-daemon assembleRelease
+        run: |
+          if ! gradle --no-daemon assembleRelease > build.log 2>&1; then
+            echo "=================== KEY ERRORS ==================="
+            grep -n -B2 -A12 -E "CMake Error|error:|FAILED|fatal error|undefined reference" build.log | head -120
+            echo "=================== LAST 40 LINES ==================="
+            tail -n 40 build.log
+            exit 1
+          fi
+          tail -n 5 build.log
 
       - uses: actions/upload-artifact@v4
         with:
