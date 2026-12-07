@@ -32,6 +32,8 @@ jobs:
 
       - name: Build shaderc for the runner
         run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libgl1-mesa-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
           cmake -S app/src/main/cpp/third_party/bgfx.cmake -B build-host \
             -DCMAKE_BUILD_TYPE=Release \
             -DBGFX_BUILD_TOOLS=ON -DBGFX_BUILD_TOOLS_TEXTURE=OFF -DBGFX_BUILD_TOOLS_GEOMETRY=OFF \
