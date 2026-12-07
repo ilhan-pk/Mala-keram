@@ -7,7 +7,7 @@ TP="$ROOT/app/src/main/cpp/third_party"
 mkdir -p "$TP"
 
 if [ ! -d "$TP/bgfx.cmake" ]; then
-  git clone --depth 1 --recurse-submodules --shallow-submodules \
+  git clone --depth 1 --branch v1.136.9114-505 --recurse-submodules --shallow-submodules \
     https://github.com/bkaradzic/bgfx.cmake.git "$TP/bgfx.cmake"
 fi
 

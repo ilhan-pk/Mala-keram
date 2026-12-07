@@ -26,7 +26,7 @@ jobs:
 
       - name: Fetch bgfx (bgfx.cmake + submodules)
         run: |
-          git clone --depth 1 --recurse-submodules --shallow-submodules \
+          git clone --depth 1 --branch v1.136.9114-505 --recurse-submodules --shallow-submodules \
             https://github.com/bkaradzic/bgfx.cmake.git \
             app/src/main/cpp/third_party/bgfx.cmake
 
