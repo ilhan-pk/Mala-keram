@@ -1,0 +1,57 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK / NDK / CMake
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
+
+      - name: Fetch bgfx (bgfx.cmake + submodules)
+        run: |
+          git clone --depth 1 --recurse-submodules --shallow-submodules \
+            https://github.com/bkaradzic/bgfx.cmake.git \
+            app/src/main/cpp/third_party/bgfx.cmake
+
+      - name: Build shaderc for the runner
+        run: |
+          cmake -S app/src/main/cpp/third_party/bgfx.cmake -B build-host \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBGFX_BUILD_TOOLS=ON -DBGFX_BUILD_TOOLS_TEXTURE=OFF -DBGFX_BUILD_TOOLS_GEOMETRY=OFF \
+            -DBGFX_BUILD_EXAMPLES=OFF -DBGFX_INSTALL=OFF
+          cmake --build build-host --target shaderc -j"$(nproc)"
+          SHADERC="$(find build-host -type f -name shaderc -perm -u+x | head -n1)"
+          echo "shaderc: $SHADERC"
+          echo "SHADERC=$SHADERC" >> "$GITHUB_ENV"
+
+      - name: Compile shaders (GLES 3.0)
+        run: bash scripts/build_shaders.sh "$SHADERC"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build APK
+        run: gradle --no-daemon assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OffroadJeep-apk
+          path: app/build/outputs/apk/release/*.apk

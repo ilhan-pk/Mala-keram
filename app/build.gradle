@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.ilhan.offroadjeep'
+    compileSdk 34
+    ndkVersion '26.1.10909125'
+
+    defaultConfig {
+        applicationId 'com.ilhan.offroadjeep'
+        minSdk 26            // AAudio + ALooper_pollOnce need API 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+
+        ndk {
+            // add 'armeabi-v7a', 'x86_64' here if you need them
+            abiFilters 'arm64-v8a'
+        }
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static', '-DANDROID_ARM_NEON=TRUE'
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // keep native code optimised even in debug, bgfx is unusable at -O0
+            externalNativeBuild { cmake { arguments '-DCMAKE_BUILD_TYPE=RelWithDebInfo' } }
+        }
+        release {
+            minifyEnabled false
+            // signed with the debug key so the APK installs straight away
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+}
