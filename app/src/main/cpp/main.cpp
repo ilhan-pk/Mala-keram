@@ -133,10 +133,9 @@ void android_main(android_app* app) {
   auto last = Clock::now();
 
   while (!app->destroyRequested) {
-    const bool active = st.resumed && app->window != nullptr && st.game.hasGraphics();
     int events = 0;
     android_poll_source* source = nullptr;
-    while (ALooper_pollOnce(active ? 0 : -1, nullptr, &events, reinterpret_cast<void**>(&source)) >= 0) {
+    while (ALooper_pollOnce((st.resumed && app->window != nullptr && st.game.hasGraphics()) ? 0 : -1, nullptr, &events, reinterpret_cast<void**>(&source)) >= 0) {
       if (source) source->process(app, source);
       if (app->destroyRequested) break;
     }
