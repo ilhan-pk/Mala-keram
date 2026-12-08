@@ -36,7 +36,7 @@ class Terrain {
   bool propInCell(int ix, int iz, Prop& out) const;
   void propsAround(float x, float z, std::vector<Prop>& out) const;  // 3x3 cells around a point
 
-  // Builds one chunk. cells = quads per side. propLevel: 0 terrain only, 1 + trees/boulders/bushes, 2 + grass tufts.
+  // Builds one chunk. cells = quads per side. propLevel: 0 terrain only, 1+ trees, boulders and bushes.
   void buildChunk(int cx, int cz, int cells, int propLevel, MeshData& out) const;
 
  private:

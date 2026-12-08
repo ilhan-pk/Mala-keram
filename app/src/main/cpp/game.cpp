@@ -6,7 +6,7 @@
 namespace jeep {
 namespace {
 
-constexpr int kViewChunks = 4;  // chunk radius that is kept loaded (x 64 m)
+constexpr int kViewChunks = 3;  // chunk radius that is kept loaded (x 64 m)
 
 void transform4(const float* m, float x, float y, float z, float w, float* out) {
   for (int r = 0; r < 4; ++r) out[r] = m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r] * w;
@@ -248,10 +248,10 @@ void Game::updateChunks() {
   for (int dz = -kViewChunks; dz <= kViewChunks; ++dz) {
     for (int dx = -kViewChunks; dx <= kViewChunks; ++dx) {
       const int d = std::max(std::abs(dx), std::abs(dz));
-      const int cells = d <= 1 ? 40 : (d <= 3 ? 20 : 10);
+      const int cells = d <= 1 ? 24 : (d <= 2 ? 12 : 8);
       Chunk& c = chunks_[key(pcx + dx, pcz + dz)];
       if (c.cells != cells && c.requestedCells != cells) {
-        streamer_.request({pcx + dx, pcz + dz, cells, d <= 1 ? 2 : (d <= 3 ? 1 : 0)});
+        streamer_.request({pcx + dx, pcz + dz, cells, d <= 2 ? 1 : 0});
         c.requestedCells = cells;
       }
     }

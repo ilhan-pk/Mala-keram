@@ -13,7 +13,7 @@ namespace jeep {
 namespace {
 
 // 2x MSAA is a good balance on mid-range phones; use BGFX_RESET_MSAA_X4 for the best edges.
-constexpr uint32_t kResetFlags = BGFX_RESET_VSYNC | BGFX_RESET_MSAA_X2;
+constexpr uint32_t kResetFlags = BGFX_RESET_VSYNC;
 
 bgfx::ProgramHandle makeProgram(const uint8_t* vs, uint32_t vsSize, const uint8_t* fs, uint32_t fsSize) {
   const bgfx::ShaderHandle v = bgfx::createShader(bgfx::makeRef(vs, vsSize));

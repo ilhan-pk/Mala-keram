@@ -35,7 +35,7 @@ struct SceneLight {
   Vec3 sunColor{1.35f, 1.15f, 0.90f};    // linear
   Vec3 ambient{0.55f, 0.68f, 0.90f};     // sRGB sky colour
   Vec3 fogColor{0.70f, 0.79f, 0.90f};    // sRGB
-  float fogDensity = 0.0055f;
+  float fogDensity = 0.0075f;
 };
 
 class Renderer {

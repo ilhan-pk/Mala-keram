@@ -3,12 +3,11 @@
 #include <android/log.h>
 #include <android/native_activity.h>
 #include <android/window.h>
-#include <android/window.h>
-#include <android/window.h>
 #include <android/native_window.h>
 #include <android_native_app_glue.h>
 #include <jni.h>
 
+#include <algorithm>
 #include <chrono>
 
 #include "game.h"
@@ -17,11 +16,14 @@
 
 namespace {
 
+constexpr int kTargetShort = 576;  // render height in pixels (landscape); lower = faster
+
 struct AppState {
   android_app* app = nullptr;
   jeep::Game game;
   bool focused = false;
   bool resumed = false;
+  float touchScale = 1.f;  // buffer pixels per screen pixel (render resolution scale)
 };
 
 // Sticky immersive mode (hides status + navigation bars) through JNI, no Java classes needed.
@@ -61,8 +63,8 @@ int32_t onInput(android_app* app, AInputEvent* ev) {
   const size_t count = AMotionEvent_getPointerCount(ev);
 
   auto pid = [&](size_t i) { return AMotionEvent_getPointerId(ev, i); };
-  auto px = [&](size_t i) { return AMotionEvent_getX(ev, i); };
-  auto py = [&](size_t i) { return AMotionEvent_getY(ev, i); };
+  auto px = [&](size_t i) { return AMotionEvent_getX(ev, i) * st->touchScale; };
+  auto py = [&](size_t i) { return AMotionEvent_getY(ev, i) * st->touchScale; };
 
   switch (action) {
     case AMOTION_EVENT_ACTION_DOWN:
@@ -91,8 +93,19 @@ void onCmd(android_app* app, int32_t cmd) {
     case APP_CMD_INIT_WINDOW:
       if (app->window) {
         hideSystemUi(app);
+        // Render at a lower fixed resolution and let the display hardware scale it up: the biggest
+        // single win for smooth frame rates on weak GPUs.
+        const int sw = ANativeWindow_getWidth(app->window), sh = ANativeWindow_getHeight(app->window);
+        const int longSide = std::max(sw, sh), shortSide = std::min(sw, sh);
+        const float scale = shortSide > kTargetShort ? static_cast<float>(kTargetShort) / static_cast<float>(shortSide) : 1.f;
+        if (scale < 1.f) {
+          const int bw = static_cast<int>(static_cast<float>(sw) * scale), bh = static_cast<int>(static_cast<float>(sh) * scale);
+          ANativeWindow_setBuffersGeometry(app->window, bw, bh, 0);
+        }
+        (void)longSide;
+        st->touchScale = scale;
         const int w = ANativeWindow_getWidth(app->window), h = ANativeWindow_getHeight(app->window);
-        LOGI("init window %dx%d", w, h);
+        LOGI("init window %dx%d (screen %dx%d)", w, h, sw, sh);
         if (!st->game.initGraphics(app->window, w, h)) LOGI("graphics init failed");
       }
       break;

@@ -208,21 +208,64 @@ void Terrain::propsAround(float x, float z, std::vector<Prop>& out) const {
 
 namespace {
 
-// two crossed quads, dark at the root and bright at the tip
-void addTuft(MeshData& m, const Vec3& pos, float rot, float height, float width, const Vec3& base, const Vec3& tip) {
-  if (!mesh::canAdd(m, 8)) return;
-  const uint32_t cb = packColor(base), ct = packColor(tip);
-  for (int k = 0; k < 2; ++k) {
-    const float a = rot + static_cast<float>(k) * kPi * 0.5f;
-    const Vec3 d(std::cos(a) * width, 0.f, std::sin(a) * width);
-    const uint16_t i0 = static_cast<uint16_t>(m.v.size());
-    m.v.push_back({pos.x - d.x, pos.y - 0.03f, pos.z - d.z, 0.f, 1.f, 0.f, cb});
-    m.v.push_back({pos.x + d.x, pos.y - 0.03f, pos.z + d.z, 0.f, 1.f, 0.f, cb});
-    m.v.push_back({pos.x + d.x * 0.25f, pos.y + height, pos.z + d.z * 0.25f, 0.f, 1.f, 0.f, ct});
-    m.v.push_back({pos.x - d.x * 0.25f, pos.y + height, pos.z - d.z * 0.25f, 0.f, 1.f, 0.f, ct});
-    mesh::addTri(m, i0, static_cast<uint16_t>(i0 + 1), static_cast<uint16_t>(i0 + 2));
-    mesh::addTri(m, i0, static_cast<uint16_t>(i0 + 2), static_cast<uint16_t>(i0 + 3));
+// smooth-shaded cone with a colour gradient (dark at the base, bright at the tip)
+void addTier(MeshData& m, const Xform& xf, float r, float h, int seg, const Vec3& cb, const Vec3& ct) {
+  if (!mesh::canAdd(m, static_cast<size_t>(seg) * 2)) return;
+  const uint16_t base = static_cast<uint16_t>(m.v.size());
+  const uint32_t kb = packColor(cb), kt = packColor(ct);
+  for (int s = 0; s < seg; ++s) {
+    const float a = 2.f * kPi * static_cast<float>(s) / static_cast<float>(seg);
+    const Vec3 n = normalize(xf.dir({std::cos(a) * h, r * 0.9f, std::sin(a) * h}));
+    const Vec3 p = xf.point({r * std::cos(a), 0.f, r * std::sin(a)});
+    m.v.push_back({p.x, p.y, p.z, n.x, n.y, n.z, kb});
   }
+  for (int s = 0; s < seg; ++s) {
+    const float a = 2.f * kPi * (static_cast<float>(s) + 0.5f) / static_cast<float>(seg);
+    const Vec3 n = normalize(xf.dir({std::cos(a) * h, r * 0.9f, std::sin(a) * h}));
+    const Vec3 p = xf.point({0.f, h, 0.f});
+    m.v.push_back({p.x, p.y, p.z, n.x, n.y, n.z, kt});
+  }
+  for (int s = 0; s < seg; ++s) {
+    const int s2 = (s + 1) % seg;
+    mesh::addTri(m, static_cast<uint16_t>(base + s), static_cast<uint16_t>(base + s2), static_cast<uint16_t>(base + seg + s));
+  }
+}
+
+// smooth ellipsoid (foliage blob): dark underside, bright top, softly lit from normals
+void addBlob(MeshData& m, const Xform& xf, float rx, float ry, int seg, int stacks, const Vec3& cb, const Vec3& ct, uint32_t seed) {
+  const size_t nv = static_cast<size_t>(seg) * static_cast<size_t>(stacks - 1) + 2u;
+  if (!mesh::canAdd(m, nv)) return;
+  const uint16_t base = static_cast<uint16_t>(m.v.size());
+  auto push = [&](float cx, float cy, float cz, float t) {
+    const Vec3 p = xf.point({cx * rx, cy * ry, cz * rx});
+    const Vec3 n = normalize(xf.dir({cx / rx, cy / ry, cz / rx}));
+    const Vec3 c = lerp(cb, ct, t);
+    m.v.push_back({p.x, p.y, p.z, n.x, n.y, n.z, packColor(c)});
+  };
+  push(0.f, -1.f, 0.f, 0.f);
+  for (int i = 1; i < stacks; ++i) {
+    const float phi = kPi * static_cast<float>(i) / static_cast<float>(stacks);
+    for (int j = 0; j < seg; ++j) {
+      const float th = 2.f * kPi * static_cast<float>(j) / static_cast<float>(seg);
+      const float wob = 0.88f + 0.24f * u01(hash3(i, j, seed));
+      push(-std::cos(phi) * 0.f + std::sin(phi) * std::cos(th) * wob, -std::cos(phi), std::sin(phi) * std::sin(th) * wob,
+           saturate(0.5f - 0.5f * std::cos(phi)));
+    }
+  }
+  push(0.f, 1.f, 0.f, 1.f);
+  const uint16_t top = static_cast<uint16_t>(base + nv - 1);
+  for (int j = 0; j < seg; ++j) mesh::addTri(m, base, static_cast<uint16_t>(base + 1 + (j + 1) % seg), static_cast<uint16_t>(base + 1 + j));
+  for (int i = 0; i < stacks - 2; ++i) {
+    for (int j = 0; j < seg; ++j) {
+      const int j2 = (j + 1) % seg;
+      const uint16_t a = static_cast<uint16_t>(base + 1 + i * seg + j), b = static_cast<uint16_t>(base + 1 + i * seg + j2);
+      const uint16_t c = static_cast<uint16_t>(a + seg), d = static_cast<uint16_t>(b + seg);
+      mesh::addTri(m, a, b, c);
+      mesh::addTri(m, b, d, c);
+    }
+  }
+  const int last = (stacks - 2) * seg;
+  for (int j = 0; j < seg; ++j) mesh::addTri(m, top, static_cast<uint16_t>(base + 1 + last + j), static_cast<uint16_t>(base + 1 + last + (j + 1) % seg));
 }
 
 }  // namespace
@@ -308,19 +351,21 @@ void Terrain::buildChunk(int cx, int cz, int cells, int propLevel, MeshData& out
       // props sit in the sun-shadow of the terrain too
       const float sh = lerpf(0.60f, 1.f, sunShadow(p.pos.x, p.pos.y, p.pos.z));
       Xform base = makeTranslate(p.pos) * makeRotY(p.rot);
-      if (p.type == 0) {  // pine
-        const Vec3 trunk = Vec3(0.28f, 0.19f, 0.11f) * sh;
-        const Vec3 leaf = lerp(Vec3(0.05f, 0.20f, 0.09f), Vec3(0.10f, 0.29f, 0.13f), v1) * sh;
-        mesh::addCylinder(out, base * makeTranslate({0.f, 1.0f * s, 0.f}), 0.20f * s, 1.0f * s, 6, packColor(trunk), false);
-        mesh::addCone(out, base * makeTranslate({0.f, 1.2f * s, 0.f}), 1.75f * s, 2.5f * s, 8, packColor(leaf));
-        mesh::addCone(out, base * makeTranslate({0.f, 2.5f * s, 0.f}), 1.35f * s, 2.3f * s, 8, packColor(leaf * 1.08f));
-        mesh::addCone(out, base * makeTranslate({0.f, 3.7f * s, 0.f}), 0.95f * s, 2.0f * s, 7, packColor(leaf * 1.16f));
-      } else if (p.type == 1) {  // broadleaf
-        const Vec3 trunk = Vec3(0.33f, 0.22f, 0.13f) * sh;
-        const Vec3 leaf = lerp(Vec3(0.17f, 0.34f, 0.10f), Vec3(0.30f, 0.45f, 0.12f), v2) * sh;
-        mesh::addCylinder(out, base * makeTranslate({0.f, 1.3f * s, 0.f}), 0.24f * s, 1.3f * s, 6, packColor(trunk), false);
-        mesh::addRock(out, base * makeTranslate({0.f, 3.2f * s, 0.f}), 1.9f * s, p.seed, leaf);
-        mesh::addRock(out, base * makeTranslate({0.8f * s, 2.7f * s, 0.5f * s}), 1.2f * s, p.seed + 3u, leaf * 1.1f);
+      if (p.type == 0) {  // pine: trunk + three smooth tiers
+        const Vec3 trunk = Vec3(0.30f, 0.20f, 0.12f) * sh;
+        const Vec3 dk = lerp(Vec3(0.04f, 0.17f, 0.08f), Vec3(0.07f, 0.22f, 0.10f), v1) * sh;
+        const Vec3 lt = dk * 1.9f;
+        mesh::addCylinder(out, base * makeTranslate({0.f, 0.9f * s, 0.f}), 0.17f * s, 0.9f * s, 5, packColor(trunk), false);
+        addTier(out, base * makeTranslate({0.f, 1.1f * s, 0.f}), 1.7f * s, 2.6f * s, 8, dk, lt * 0.8f);
+        addTier(out, base * makeTranslate({0.f, 2.5f * s, 0.f}), 1.3f * s, 2.3f * s, 8, dk * 1.1f, lt * 0.95f);
+        addTier(out, base * makeTranslate({0.f, 3.8f * s, 0.f}), 0.9f * s, 2.0f * s, 7, dk * 1.2f, lt * 1.1f);
+      } else if (p.type == 1) {  // broadleaf: trunk + two soft canopy blobs
+        const Vec3 trunk = Vec3(0.34f, 0.24f, 0.14f) * sh;
+        const Vec3 top = lerp(Vec3(0.26f, 0.46f, 0.12f), Vec3(0.40f, 0.52f, 0.14f), v2) * sh;
+        const Vec3 bot = Vec3(0.10f, 0.22f, 0.07f) * sh;
+        mesh::addCylinder(out, base * makeTranslate({0.f, 1.1f * s, 0.f}), 0.20f * s, 1.1f * s, 5, packColor(trunk), false);
+        addBlob(out, base * makeTranslate({0.f, 3.0f * s, 0.f}), 1.7f * s, 1.5f * s, 8, 4, bot, top, p.seed);
+        addBlob(out, base * makeTranslate({0.9f * s, 2.5f * s, 0.4f * s}), 1.1f * s, 1.0f * s, 6, 3, bot, top * 0.95f, p.seed + 7u);
       } else {  // boulder
         const Vec3 rockCol = lerp(Vec3(0.40f, 0.38f, 0.36f), Vec3(0.55f, 0.50f, 0.45f), v1) * sh;
         mesh::addRock(out, base * makeTranslate({0.f, 0.35f * s, 0.f}), 1.0f * s, p.seed, rockCol);
@@ -332,7 +377,7 @@ void Terrain::buildChunk(int cx, int cz, int cells, int propLevel, MeshData& out
   for (int iz = iz0; iz <= iz1; ++iz) {
     for (int ix = ix0; ix <= ix1; ++ix) {
       const uint32_t s = seed_ + 701u;
-      if (u01(hash3(ix, iz, s + 1u)) > 0.45f) continue;
+      if (u01(hash3(ix, iz, s + 1u)) > 0.28f) continue;
       const float x = (static_cast<float>(ix) + u01(hash3(ix, iz, s + 2u))) * kPropCell;
       const float z = (static_cast<float>(iz) + u01(hash3(ix, iz, s + 3u))) * kPropCell;
       if (x < x0 || x >= x0 + kChunk || z < z0 || z >= z0 + kChunk) continue;
@@ -341,35 +386,10 @@ void Terrain::buildChunk(int cx, int cz, int cells, int propLevel, MeshData& out
       if (y < waterLevel() + 1.5f || y > 42.f || normal(x, z).y < 0.88f) continue;
       const float sc = 0.45f + 0.55f * u01(hash3(ix, iz, s + 4u));
       const Vec3 leaf = lerp(Vec3(0.14f, 0.30f, 0.09f), Vec3(0.28f, 0.40f, 0.10f), u01(hash3(ix, iz, s + 5u))) * lerpf(0.65f, 1.f, sunShadow(x, y, z));
-      mesh::addRock(out, makeTranslate({x, y + 0.25f * sc, z}), sc, hash3(ix, iz, s + 6u), leaf);
+      addBlob(out, makeTranslate({x, y + 0.1f * sc, z}), 0.9f * sc, 0.6f * sc, 6, 3, leaf * 0.45f, leaf * 1.2f, hash3(ix, iz, s + 6u));
     }
   }
 
-  // grass tufts near the player only
-  if (propLevel >= 2) {
-    constexpr float kCell = 3.2f;
-    const int tx0 = static_cast<int>(std::floor(x0 / kCell)), tx1 = static_cast<int>(std::floor((x0 + kChunk) / kCell));
-    const int tz0 = static_cast<int>(std::floor(z0 / kCell)), tz1 = static_cast<int>(std::floor((z0 + kChunk) / kCell));
-    for (int iz = tz0; iz <= tz1; ++iz) {
-      for (int ix = tx0; ix <= tx1; ++ix) {
-        const uint32_t s = seed_ + 901u;
-        if (u01(hash3(ix, iz, s + 1u)) > 0.34f) continue;
-        const float x = (static_cast<float>(ix) + u01(hash3(ix, iz, s + 2u))) * kCell;
-        const float z = (static_cast<float>(iz) + u01(hash3(ix, iz, s + 3u))) * kCell;
-        if (x < x0 || x >= x0 + kChunk || z < z0 || z >= z0 + kChunk) continue;
-        if (trail(x, z) > 0.15f) continue;
-        const float y = height(x, z);
-        if (y < waterLevel() + 2.5f || y > 40.f) continue;
-        const Vec3 nr = normal(x, z);
-        if (nr.y < 0.90f) continue;
-        const float moist = vnoise(x * 0.01f + 40.f, z * 0.01f - 40.f, seed_ + 26u);
-        const Vec3 tip = lerp(Vec3(0.46f, 0.50f, 0.22f), Vec3(0.30f, 0.54f, 0.16f), smoothstep(0.3f, 0.7f, moist));
-        const float sh = lerpf(0.65f, 1.f, sunShadow(x, y, z));
-        addTuft(out, Vec3(x, y, z), u01(hash3(ix, iz, s + 4u)) * kPi, 0.35f + 0.45f * u01(hash3(ix, iz, s + 5u)), 0.22f + 0.1f * u01(hash3(ix, iz, s + 6u)),
-                tip * 0.45f * sh, tip * sh);
-      }
-    }
-  }
 }
 
 }  // namespace jeep
