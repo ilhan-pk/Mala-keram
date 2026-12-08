@@ -17,7 +17,7 @@
 
 namespace jeep {
 
-struct ChunkRequest { int cx, cz, cells; bool props; };
+struct ChunkRequest { int cx, cz, cells, props; };
 struct ChunkResult { int cx, cz, cells; MeshData mesh; };
 
 // Builds terrain chunks on a worker thread so driving never hitches.
@@ -104,6 +104,9 @@ class Game {
   bool streamerRunning_ = false;
   int wPx_ = 0, hPx_ = 0;
   SceneLight light_;
+  float fps_ = 60.f, frameMs_ = 16.6f;
+  Canvas sky_;
+  Batch shadowB_, dustB_;
 };
 
 }  // namespace jeep

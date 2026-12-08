@@ -53,7 +53,7 @@ class Renderer {
 
   // one frame: sky (view 0), world (view 1), UI (view 2)
   void beginFrame(const float* view, const float* proj, const Vec3& camPos, const SceneLight& light, float time);
-  void drawLit(const GpuMesh& m, const Xform& xf, bool blend = false);
+  void drawLit(const GpuMesh& m, const Xform& xf, bool blend = false, float detail = 0.f);
   // world-space dynamic geometry with the flat shader (shadows, dust ...). Vertices are already in world space.
   void drawWorldBatch(const Batch& b, bool blend);
   // pixel-space batches; sky = view 0, ui = view 2
@@ -61,7 +61,7 @@ class Renderer {
   void endFrame();
 
  private:
-  void applyLitUniforms();
+  void applyLitUniforms(float detail);
   void submitBatch(bgfx::ViewId view, const Batch& b, uint64_t state);
 
   bool ready_ = false;

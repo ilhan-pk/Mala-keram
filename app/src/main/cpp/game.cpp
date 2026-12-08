@@ -87,7 +87,7 @@ void ChunkStreamer::run() {
 
 // ============================================================ Game
 Game::Game() {
-  light_.sunDir = normalize(Vec3(0.45f, 0.60f, 0.42f));
+  light_.sunDir = Terrain::sunDir();
   identity4(viewM_);
   identity4(projM_);
 }
@@ -166,6 +166,11 @@ void Game::frame(float dt, int w, int h) {
     renderer_.resize(w, h);
     hud_.layout(w, h);
   }
+  if (dt > 0.0005f) {
+    const float k = 0.06f;
+    frameMs_ += (dt * 1000.f - frameMs_) * k;
+    fps_ += (1.f / dt - fps_) * k;
+  }
   dt = clampf(dt, 0.001f, 0.05f);
   update(dt);
   render();
@@ -243,10 +248,10 @@ void Game::updateChunks() {
   for (int dz = -kViewChunks; dz <= kViewChunks; ++dz) {
     for (int dx = -kViewChunks; dx <= kViewChunks; ++dx) {
       const int d = std::max(std::abs(dx), std::abs(dz));
-      const int cells = d <= 1 ? 32 : (d <= 3 ? 16 : 8);
+      const int cells = d <= 1 ? 40 : (d <= 3 ? 20 : 10);
       Chunk& c = chunks_[key(pcx + dx, pcz + dz)];
       if (c.cells != cells && c.requestedCells != cells) {
-        streamer_.request({pcx + dx, pcz + dz, cells, d <= 3});
+        streamer_.request({pcx + dx, pcz + dz, cells, d <= 1 ? 2 : (d <= 3 ? 1 : 0)});
         c.requestedCells = cells;
       }
     }
@@ -381,7 +386,8 @@ void Game::buildParticles(Batch& out) const {
 
 void Game::drawSky() {
   const float W = static_cast<float>(renderer_.width()), H = static_cast<float>(renderer_.height());
-  Canvas c;
+  Canvas& c = sky_;
+  c.clear();
   const uint32_t top = packColor(0.17f, 0.38f, 0.76f), mid = packColor(light_.fogColor), low = packColor(light_.fogColor);
   c.quadGrad(0.f, 0.f, W, H * 0.62f, top, mid);
   c.quadGrad(0.f, H * 0.62f, W, H * 0.38f, mid, low);
@@ -398,6 +404,24 @@ void Game::drawSky() {
     c.disc(sx, sy, H * 0.10f, 24, packColor(1.f, 0.96f, 0.85f, 0.85f), packColor(1.f, 0.93f, 0.78f, 0.f));
     c.disc(sx, sy, H * 0.028f, 20, packColor(1.f, 1.f, 0.95f, 1.f), packColor(1.f, 1.f, 0.95f, 1.f));
   }
+  // soft drifting clouds on a distant dome, projected like the sun
+  for (int k = 0; k < 9; ++k) {
+    const float a = static_cast<float>(k) * 0.7f + time_ * 0.004f * (1.f + 0.2f * static_cast<float>(k % 3));
+    const float el = 0.16f + 0.10f * static_cast<float>((k * 5) % 4);
+    const Vec3 dir(std::cos(a) * std::cos(el), std::sin(el), std::sin(a) * std::cos(el));
+    const Vec3 cp = camPos_ + dir * 1000.f;
+    transform4(viewM_, cp.x, cp.y, cp.z, 1.f, v);
+    transform4(projM_, v[0], v[1], v[2], v[3], clip);
+    if (clip[3] < 0.1f) continue;
+    const float cx = (clip[0] / clip[3] * 0.5f + 0.5f) * W;
+    const float cy = (1.f - (clip[1] / clip[3] * 0.5f + 0.5f)) * H;
+    if (cx < -H || cx > W + H) continue;
+    const float sz = H * (0.10f + 0.03f * static_cast<float>(k % 3));
+    for (int b = 0; b < 3; ++b) {
+      const float ox = (static_cast<float>(b) - 1.f) * sz * 0.8f;
+      c.disc(cx + ox, cy + (b == 1 ? -sz * 0.12f : 0.f), sz * (b == 1 ? 1.0f : 0.75f), 14, packColor(1.f, 1.f, 1.f, 0.30f), packColor(1.f, 1.f, 1.f, 0.f));
+    }
+  }
   renderer_.drawScreenBatch(kViewSky, c.b, true);
 }
 
@@ -408,16 +432,27 @@ void Game::render() {
   renderer_.beginFrame(viewM_, projM_, camPos_, light_, time_);
   drawSky();
 
-  // terrain chunks (with a cheap behind-the-camera test)
+  // terrain chunks: view-cone culling against a bounding sphere (no per-frame allocations)
   const Vec3 camFwd = normalize(camTarget_ - camPos_);
+  const Vec3 camRight = normalize(cross(camFwd, Vec3(0.f, 1.f, 0.f)));
+  const Vec3 camUp = cross(camRight, camFwd);
+  const float tanV = std::tan(fov_ * kPi / 360.f), tanH = tanV * aspect;
+  const float R = Terrain::kChunk * 0.72f + 45.f;  // half diagonal + height margin
   Xform ident;
   for (const auto& kv : chunks_) {
     if (!kv.second.mesh.valid()) continue;
     const int cx = static_cast<int>(kv.first >> 32);
     const int cz = static_cast<int>(static_cast<unsigned int>(kv.first & 0xFFFFFFFFll));
-    const Vec3 centre((static_cast<float>(cx) + 0.5f) * Terrain::kChunk, camPos_.y, (static_cast<float>(cz) + 0.5f) * Terrain::kChunk);
-    if (dot(centre - camPos_, camFwd) < -Terrain::kChunk * 0.75f) continue;
-    renderer_.drawLit(kv.second.mesh, ident);
+    const Vec3 c((static_cast<float>(cx) + 0.5f) * Terrain::kChunk - camPos_.x, 0.f, (static_cast<float>(cz) + 0.5f) * Terrain::kChunk - camPos_.z);
+    const float zc = dot(c, camFwd);
+    const float dist = std::sqrt(c.x * c.x + c.z * c.z);
+    if (dist > R + 20.f) {  // always keep the chunk the camera is inside of
+      if (zc < -R) continue;
+      const float zz = std::max(zc, 0.f);
+      if (std::fabs(dot(c, camRight)) > zz * tanH + R * 1.15f) continue;
+    }
+    (void)camUp;
+    renderer_.drawLit(kv.second.mesh, ident, false, 1.f);
   }
 
   // jeep
@@ -431,16 +466,16 @@ void Game::render() {
   }
 
   // blended things last: shadow, water, particles
-  Batch shadow;
-  buildShadow(shadow);
-  renderer_.drawWorldBatch(shadow, true);
+  shadowB_.clear();
+  buildShadow(shadowB_);
+  renderer_.drawWorldBatch(shadowB_, true);
 
   const float snap = 50.f;
   renderer_.drawLit(waterMesh_, makeTranslate(Vec3(std::floor(camPos_.x / snap) * snap, 0.f, std::floor(camPos_.z / snap) * snap)), true);
 
-  Batch dust;
-  buildParticles(dust);
-  renderer_.drawWorldBatch(dust, true);
+  dustB_.clear();
+  buildParticles(dustB_);
+  renderer_.drawWorldBatch(dustB_, true);
 
   HudState hs;
   hs.speedKmh = jeep_.speedKmh();
@@ -449,6 +484,8 @@ void Game::render() {
   hs.lowRange = hud_.lowRange();
   hs.odometerKm = jeep_.odometer / 1000.f;
   hs.cameraMode = camMode_;
+  hs.fps = fps_;
+  hs.frameMs = frameMs_;
   hud_.draw(renderer_, hs);
 
   renderer_.endFrame();

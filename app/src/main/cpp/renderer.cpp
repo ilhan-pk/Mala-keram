@@ -117,13 +117,13 @@ void Renderer::beginFrame(const float* view, const float* proj, const Vec3& camP
   bgfx::touch(kViewWorld);
 }
 
-void Renderer::applyLitUniforms() {
+void Renderer::applyLitUniforms(float detail) {
   const float sd[4] = {light_.sunDir.x, light_.sunDir.y, light_.sunDir.z, 0.f};
   const float sc[4] = {light_.sunColor.x, light_.sunColor.y, light_.sunColor.z, 0.f};
   const float am[4] = {light_.ambient.x, light_.ambient.y, light_.ambient.z, 0.f};
   const float fg[4] = {light_.fogColor.x, light_.fogColor.y, light_.fogColor.z, light_.fogDensity};
   const float cp[4] = {camPos_.x, camPos_.y, camPos_.z, 0.f};
-  const float pr[4] = {time_, 0.f, 0.f, 0.f};
+  const float pr[4] = {time_, detail, 0.f, 0.f};
   bgfx::setUniform(uSunDir_, sd);
   bgfx::setUniform(uSunColor_, sc);
   bgfx::setUniform(uAmbient_, am);
@@ -132,12 +132,12 @@ void Renderer::applyLitUniforms() {
   bgfx::setUniform(uParams_, pr);
 }
 
-void Renderer::drawLit(const GpuMesh& m, const Xform& xf, bool blend) {
+void Renderer::drawLit(const GpuMesh& m, const Xform& xf, bool blend, float detail) {
   if (!m.valid()) return;
   float mtx[16];
   toMat4(xf, mtx);
   bgfx::setTransform(mtx);
-  applyLitUniforms();
+  applyLitUniforms(detail);
   bgfx::setVertexBuffer(0, m.vb);
   bgfx::setIndexBuffer(m.ib);
   uint64_t state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_DEPTH_TEST_LESS | BGFX_STATE_MSAA;

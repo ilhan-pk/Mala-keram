@@ -3,48 +3,27 @@
 #include <cstdio>
 #include <cstring>
 
+#include "font_data.h"
+
 namespace jeep {
 namespace {
 
-struct Glyph { char c; const char* rows[7]; };
-const Glyph kFont[] = {
-    {'0', {"01110", "10001", "10011", "10101", "11001", "10001", "01110"}},
-    {'1', {"00100", "01100", "00100", "00100", "00100", "00100", "01110"}},
-    {'2', {"01110", "10001", "00001", "00010", "00100", "01000", "11111"}},
-    {'3', {"11110", "00001", "00001", "01110", "00001", "00001", "11110"}},
-    {'4', {"00010", "00110", "01010", "10010", "11111", "00010", "00010"}},
-    {'5', {"11111", "10000", "11110", "00001", "00001", "10001", "01110"}},
-    {'6', {"00110", "01000", "10000", "11110", "10001", "10001", "01110"}},
-    {'7', {"11111", "00001", "00010", "00100", "01000", "01000", "01000"}},
-    {'8', {"01110", "10001", "10001", "01110", "10001", "10001", "01110"}},
-    {'9', {"01110", "10001", "10001", "01111", "00001", "00010", "01100"}},
-    {'A', {"01110", "10001", "10001", "11111", "10001", "10001", "10001"}},
-    {'B', {"11110", "10001", "10001", "11110", "10001", "10001", "11110"}},
-    {'C', {"01110", "10001", "10000", "10000", "10000", "10001", "01110"}},
-    {'D', {"11110", "10001", "10001", "10001", "10001", "10001", "11110"}},
-    {'E', {"11111", "10000", "10000", "11110", "10000", "10000", "11111"}},
-    {'G', {"01110", "10001", "10000", "10111", "10001", "10001", "01111"}},
-    {'H', {"10001", "10001", "10001", "11111", "10001", "10001", "10001"}},
-    {'K', {"10001", "10010", "10100", "11000", "10100", "10010", "10001"}},
-    {'L', {"10000", "10000", "10000", "10000", "10000", "10000", "11111"}},
-    {'M', {"10001", "11011", "10101", "10101", "10001", "10001", "10001"}},
-    {'N', {"10001", "11001", "10101", "10011", "10001", "10001", "10001"}},
-    {'O', {"01110", "10001", "10001", "10001", "10001", "10001", "01110"}},
-    {'R', {"11110", "10001", "10001", "11110", "10100", "10010", "10001"}},
-    {'S', {"01111", "10000", "10000", "01110", "00001", "00001", "11110"}},
-    {'T', {"11111", "00100", "00100", "00100", "00100", "00100", "00100"}},
-    {'/', {"00001", "00001", "00010", "00100", "01000", "10000", "10000"}},
-    {'.', {"00000", "00000", "00000", "00000", "00000", "01100", "01100"}},
-};
+uint32_t rgba(float r, float g, float b, float a) { return packColor(r, g, b, a); }
+uint32_t rgba(const Vec3& c, float a) { return packColor(c.x, c.y, c.z, a); }
 
-const Glyph* findGlyph(char c) {
-  for (const Glyph& g : kFont) if (g.c == c) return &g;
+const Vec3 kCyan(0.20f, 0.88f, 1.00f);
+const Vec3 kGreen(0.25f, 0.95f, 0.55f);
+const Vec3 kRed(1.00f, 0.32f, 0.30f);
+const Vec3 kAmber(1.00f, 0.72f, 0.20f);
+const Vec3 kBlue(0.35f, 0.62f, 1.00f);
+const Vec3 kWhite(1.f, 1.f, 1.f);
+
+const float* findGlyph(char c) {
+  for (const StrokeGlyph& g : kStrokeFont) if (g.c == c) return g.pts;
   return nullptr;
 }
 
-constexpr uint32_t kWhite = 0xFFFFFFFFu;
-
-uint32_t rgba(float r, float g, float b, float a) { return packColor(r, g, b, a); }
+constexpr float kDeg = kPi / 180.f;
 
 }  // namespace
 
@@ -63,6 +42,11 @@ void Canvas::quadGrad(float x, float y, float w, float h, uint32_t top, uint32_t
   const uint16_t c = b.add(x + w, y + h, 0.f, bottom), d = b.add(x, y + h, 0.f, bottom);
   b.tri(a, bb, c);
   b.tri(a, c, d);
+}
+
+void Canvas::tri(float x0, float y0, float x1, float y1, float x2, float y2, uint32_t col) {
+  if (b.full()) return;
+  b.tri(b.add(x0, y0, 0.f, col), b.add(x1, y1, 0.f, col), b.add(x2, y2, 0.f, col));
 }
 
 void Canvas::roundRect(float x, float y, float w, float h, float r, uint32_t col) {
@@ -114,21 +98,25 @@ void Canvas::arc(float cx, float cy, float rIn, float rOut, float a0, float a1, 
   }
 }
 
-float Canvas::textWidth(const char* s, float px) const { return static_cast<float>(std::strlen(s)) * 6.f * px; }
+float Canvas::textWidth(const char* s, float px) const {
+  const size_t n = std::strlen(s);
+  return n ? (static_cast<float>(n) * 6.f - 2.f) * px : 0.f;
+}
 
 void Canvas::text(const char* s, float x, float y, float px, uint32_t col, bool centred) {
-  if (centred) x -= textWidth(s, px) * 0.5f - px * 0.5f;
+  if (centred) x -= textWidth(s, px) * 0.5f;
+  const float thick = std::max(1.f, px * 0.95f);
+  const bool joints = thick >= 2.5f;
   for (; *s; ++s) {
-    if (const Glyph* g = findGlyph(*s)) {
-      for (int r = 0; r < 7; ++r) {
-        int c = 0;
-        while (c < 5) {
-          if (g->rows[r][c] != '1') { ++c; continue; }
-          int e = c;
-          while (e < 5 && g->rows[r][e] == '1') ++e;  // merge horizontal runs
-          quad(x + static_cast<float>(c) * px, y + static_cast<float>(r) * px, static_cast<float>(e - c) * px, px, col);
-          c = e;
-        }
+    if (const float* p = findGlyph(*s)) {
+      float px0 = 0.f, py0 = 0.f;
+      bool have = false;
+      for (; p[0] > -1.5f; p += 2) {
+        if (p[0] < -0.5f) { have = false; continue; }  // stroke end
+        const float X = x + p[0] * px, Y = y + p[1] * px;
+        if (have) line(px0, py0, X, Y, thick, col);
+        if (joints) disc(X, Y, thick * 0.5f, 6, col, col);
+        px0 = X; py0 = Y; have = true;
       }
     }
     x += 6.f * px;
@@ -141,11 +129,11 @@ void Hud::layout(int w, int h) {
   H_ = h;
   u_ = static_cast<float>(h) / 100.f;
   const float u = u_, fw = static_cast<float>(w), fh = static_cast<float>(h);
-  left_ = {3.f * u, fh - 27.f * u, 24.f * u, 24.f * u};
-  right_ = {30.f * u, fh - 27.f * u, 24.f * u, 24.f * u};
-  gas_ = {fw - 22.f * u, fh - 40.f * u, 19.f * u, 37.f * u};
-  brake_ = {fw - 45.f * u, fh - 27.f * u, 21.f * u, 24.f * u};
-  hand_ = {fw - 45.f * u, fh - 43.f * u, 21.f * u, 13.f * u};
+  left_ = {3.f * u, fh - 26.f * u, 23.f * u, 23.f * u};
+  right_ = {28.f * u, fh - 26.f * u, 23.f * u, 23.f * u};
+  gas_ = {fw - 21.f * u, fh - 40.f * u, 18.f * u, 37.f * u};
+  brake_ = {fw - 43.f * u, fh - 26.f * u, 20.f * u, 23.f * u};
+  hand_ = {fw - 43.f * u, fh - 42.f * u, 20.f * u, 12.f * u};
   btnReset_ = {fw - 14.f * u, 3.f * u, 11.f * u, 11.f * u};
   btnCam_ = {fw - 27.f * u, 3.f * u, 11.f * u, 11.f * u};
   btnLow_ = {fw - 40.f * u, 3.f * u, 11.f * u, 11.f * u};
@@ -182,80 +170,147 @@ VehicleInput Hud::update(const std::vector<Pointer>& ptrs, float dt) {
   return in;
 }
 
-void Hud::button(Canvas& c, const Rect& r, bool active, const char* label, uint32_t tint) {
+// frosted-glass rounded panel with soft shadow, gloss line and optional accent fill level (0..1 from the bottom)
+void Hud::glass(const Rect& r, float radius, bool active, const Vec3& accent, float level) {
   const float u = u_;
-  c.roundRect(r.x - 0.4f * u, r.y - 0.4f * u, r.w + 0.8f * u, r.h + 0.8f * u, 2.2f * u, rgba(0.f, 0.f, 0.f, 0.35f));
-  c.roundRect(r.x, r.y, r.w, r.h, 2.f * u, active ? tint : rgba(0.10f, 0.11f, 0.13f, 0.55f));
-  const float px = std::max(1.f, std::floor(u * 0.42f));
-  c.text(label, r.x + r.w * 0.5f, r.y + r.h * 0.5f - 3.5f * px, px, kWhite, true);
+  c_.roundRect(r.x - 0.5f * u, r.y - 0.2f * u, r.w + 1.0f * u, r.h + 1.2f * u, radius + 0.5f * u, rgba(0.f, 0.f, 0.f, 0.18f));  // shadow
+  if (active) c_.roundRect(r.x - 0.7f * u, r.y - 0.7f * u, r.w + 1.4f * u, r.h + 1.4f * u, radius + 0.7f * u, rgba(accent, 0.20f));  // glow
+  c_.roundRect(r.x, r.y, r.w, r.h, radius, rgba(0.05f, 0.07f, 0.10f, 0.52f));
+  if (level > 0.01f) {
+    const float h = r.h * saturate(level);
+    c_.roundRect(r.x, r.y + r.h - h, r.w, h, std::min(radius, h * 0.5f), rgba(accent, 0.55f));
+  } else if (active) {
+    c_.roundRect(r.x, r.y, r.w, r.h, radius, rgba(accent, 0.45f));
+  }
+  c_.quad(r.x + radius, r.y + 0.35f * u, r.w - 2.f * radius, 0.22f * u, rgba(1.f, 1.f, 1.f, 0.16f));  // top gloss
 }
 
 void Hud::draw(Renderer& rn, const HudState& s) {
-  Canvas c;
+  c_.clear();
   const float u = u_, fw = static_cast<float>(W_), fh = static_cast<float>(H_);
-  const uint32_t orange = rgba(0.95f, 0.55f, 0.12f, 0.85f);
+  const Vec3 accent = kCyan;
+  char buf[48];
 
-  // ---- steering arrows
+  // ---- vignette
+  c_.quadGrad(0.f, 0.f, fw, 16.f * u, rgba(0.f, 0.f, 0.f, 0.30f), rgba(0.f, 0.f, 0.f, 0.f));
+  c_.quadGrad(0.f, fh - 22.f * u, fw, 22.f * u, rgba(0.f, 0.f, 0.f, 0.f), rgba(0.f, 0.f, 0.f, 0.38f));
+
+  // ---- steering buttons (chevrons) + live steering wheel
   for (int k = 0; k < 2; ++k) {
     const Rect& r = k == 0 ? left_ : right_;
     const bool act = k == 0 ? pLeft_ : pRight_;
-    c.roundRect(r.x - 0.4f * u, r.y - 0.4f * u, r.w + 0.8f * u, r.h + 0.8f * u, 3.f * u, rgba(0.f, 0.f, 0.f, 0.35f));
-    c.roundRect(r.x, r.y, r.w, r.h, 2.8f * u, act ? orange : rgba(0.10f, 0.11f, 0.13f, 0.55f));
-    const float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f, d = (k == 0 ? -1.f : 1.f);
-    const uint16_t a = c.b.add(cx + d * 6.f * u, cy, 0.f, kWhite);
-    const uint16_t bb = c.b.add(cx - d * 4.f * u, cy - 6.f * u, 0.f, kWhite);
-    const uint16_t cc = c.b.add(cx - d * 4.f * u, cy + 6.f * u, 0.f, kWhite);
-    c.b.tri(a, bb, cc);
+    glass(r, 5.f * u, act, accent);
+    const float d = k == 0 ? -1.f : 1.f, cx = r.cx(), cy = r.cy();
+    const uint32_t ic = rgba(1.f, 1.f, 1.f, act ? 1.f : 0.85f);
+    c_.line(cx - d * 2.0f * u, cy - 5.0f * u, cx + d * 2.6f * u, cy, 1.5f * u, ic);
+    c_.line(cx + d * 2.6f * u, cy, cx - d * 2.0f * u, cy + 5.0f * u, 1.5f * u, ic);
+    c_.disc(cx - d * 2.0f * u, cy - 5.0f * u, 0.75f * u, 8, ic, ic);
+    c_.disc(cx - d * 2.0f * u, cy + 5.0f * u, 0.75f * u, 8, ic, ic);
+    c_.disc(cx + d * 2.6f * u, cy, 0.75f * u, 8, ic, ic);
+  }
+  {
+    const float wx = (left_.x + right_.x + right_.w) * 0.5f, wy = left_.y - 6.2f * u, wr = 4.6f * u;
+    const float rot = steer_ * 100.f * kDeg;  // radians, positive = clockwise on screen
+    c_.disc(wx, wy, wr + 0.9f * u, 24, rgba(0.f, 0.f, 0.f, 0.28f), rgba(0.f, 0.f, 0.f, 0.28f));
+    c_.arc(wx, wy, wr - 0.55f * u, wr, 0.f, 2.f * kPi, 28, rgba(1.f, 1.f, 1.f, 0.85f));
+    for (int k = 0; k < 3; ++k) {
+      const float a = rot + (k == 0 ? -90.f : (k == 1 ? 30.f : 150.f)) * kDeg;  // two lower spokes + top marker
+      c_.line(wx, wy, wx + (wr - 0.4f * u) * std::cos(a), wy + (wr - 0.4f * u) * std::sin(a), 0.6f * u, k == 0 ? rgba(accent, 0.95f) : rgba(1.f, 1.f, 1.f, 0.8f));
+    }
+    c_.disc(wx, wy, 0.9f * u, 10, rgba(1.f, 1.f, 1.f, 0.9f), rgba(1.f, 1.f, 1.f, 0.9f));
   }
 
-  // ---- pedals
-  c.roundRect(gas_.x - 0.4f * u, gas_.y - 0.4f * u, gas_.w + 0.8f * u, gas_.h + 0.8f * u, 3.f * u, rgba(0.f, 0.f, 0.f, 0.35f));
-  c.roundRect(gas_.x, gas_.y, gas_.w, gas_.h, 2.8f * u, pGas_ ? rgba(0.25f, 0.8f, 0.35f, 0.9f) : rgba(0.10f, 0.11f, 0.13f, 0.55f));
-  for (int i = 0; i < 6; ++i) c.quad(gas_.x + 3.f * u, gas_.y + 4.f * u + static_cast<float>(i) * 5.2f * u, gas_.w - 6.f * u, 1.2f * u, rgba(1.f, 1.f, 1.f, 0.35f));
-  c.text("GAS", gas_.x + gas_.w * 0.5f, gas_.y + gas_.h - 6.f * u, std::max(1.f, std::floor(u * 0.5f)), kWhite, true);
+  // ---- pedals: fill level follows the real throttle / brake input
+  glass(gas_, 5.f * u, pGas_, kGreen, gasV_);
+  for (int i = 1; i < 7; ++i) c_.quad(gas_.x + 3.f * u, gas_.y + static_cast<float>(i) * gas_.h / 7.f, gas_.w - 6.f * u, 0.35f * u, rgba(1.f, 1.f, 1.f, 0.22f));
+  c_.text("GAS", gas_.cx(), gas_.y + gas_.h - 5.5f * u, std::max(1.f, std::floor(u * 0.40f)), rgba(1.f, 1.f, 1.f, 0.95f), true);
 
-  c.roundRect(brake_.x - 0.4f * u, brake_.y - 0.4f * u, brake_.w + 0.8f * u, brake_.h + 0.8f * u, 3.f * u, rgba(0.f, 0.f, 0.f, 0.35f));
-  c.roundRect(brake_.x, brake_.y, brake_.w, brake_.h, 2.8f * u, pBrake_ ? rgba(0.85f, 0.2f, 0.18f, 0.9f) : rgba(0.10f, 0.11f, 0.13f, 0.55f));
-  for (int i = 0; i < 4; ++i) c.quad(brake_.x + 3.f * u, brake_.y + 3.f * u + static_cast<float>(i) * 4.6f * u, brake_.w - 6.f * u, 1.2f * u, rgba(1.f, 1.f, 1.f, 0.35f));
-  c.text("BRAKE", brake_.x + brake_.w * 0.5f, brake_.y + brake_.h - 5.5f * u, std::max(1.f, std::floor(u * 0.42f)), kWhite, true);
+  glass(brake_, 5.f * u, pBrake_, kRed, brakeV_);
+  for (int i = 1; i < 5; ++i) c_.quad(brake_.x + 3.f * u, brake_.y + static_cast<float>(i) * brake_.h / 5.f, brake_.w - 6.f * u, 0.35f * u, rgba(1.f, 1.f, 1.f, 0.22f));
+  c_.text("BRAKE", brake_.cx(), brake_.y + brake_.h - 5.f * u, std::max(1.f, std::floor(u * 0.38f)), rgba(1.f, 1.f, 1.f, 0.95f), true);
 
-  button(c, hand_, pHand_, "HAND", rgba(0.9f, 0.7f, 0.1f, 0.9f));
-  button(c, btnReset_, false, "RST", orange);
-  button(c, btnCam_, false, "CAM", orange);
-  button(c, btnLow_, s.lowRange, "4LO", rgba(0.2f, 0.65f, 0.95f, 0.9f));
+  glass(hand_, 4.f * u, pHand_, kAmber);
+  c_.text("HAND", hand_.cx(), hand_.cy() - 1.4f * u, std::max(1.f, std::floor(u * 0.40f)), rgba(1.f, 1.f, 1.f, 0.95f), true);
 
-  // ---- gauge (bottom centre)
-  const float gx = fw * 0.5f, gy = fh - 17.f * u, gr = 17.f * u;
-  const float a0 = 225.f * kPi / 180.f, a1 = -45.f * kPi / 180.f;
-  c.disc(gx, gy, gr + 1.2f * u, 36, rgba(0.f, 0.f, 0.f, 0.45f), rgba(0.f, 0.f, 0.f, 0.45f));
-  c.arc(gx, gy, gr - 3.2f * u, gr, a0, a1, 40, rgba(0.2f, 0.22f, 0.25f, 0.9f));
-  const float sp = saturate(s.speedKmh / 120.f);
-  if (sp > 0.005f) c.arc(gx, gy, gr - 3.2f * u, gr, a0, lerpf(a0, a1, sp), std::max(2, static_cast<int>(40.f * sp)), orange);
-  for (int i = 0; i <= 6; ++i) {
-    const float a = lerpf(a0, a1, static_cast<float>(i) / 6.f);
-    c.line(gx + (gr - 5.f * u) * std::cos(a), gy - (gr - 5.f * u) * std::sin(a), gx + (gr - 3.6f * u) * std::cos(a), gy - (gr - 3.6f * u) * std::sin(a), 0.5f * u, rgba(1.f, 1.f, 1.f, 0.6f));
+  // ---- top-right icon buttons
+  glass(btnReset_, 3.2f * u, false, accent);
+  {
+    const float cx = btnReset_.cx(), cy = btnReset_.cy(), r = 3.1f * u;
+    c_.arc(cx, cy, r - 0.55f * u, r, 50.f * kDeg, 330.f * kDeg, 22, rgba(1.f, 1.f, 1.f, 0.92f));
+    const float a = 330.f * kDeg;  // arrow head at the arc end
+    const float ex = cx + r * std::cos(a), ey = cy - r * std::sin(a);
+    const float tx = -std::sin(a), ty = -std::cos(a), nx = std::cos(a), ny = -std::sin(a);
+    c_.tri(ex + tx * 1.7f * u, ey + ty * 1.7f * u, ex + nx * 1.5f * u, ey + ny * 1.5f * u, ex - nx * 1.5f * u, ey - ny * 1.5f * u, rgba(1.f, 1.f, 1.f, 0.95f));
   }
-  // rpm (inner ring, red above 5500)
-  const float rp = saturate((s.rpm - 800.f) / 5800.f);
-  c.arc(gx, gy, gr - 6.4f * u, gr - 5.2f * u, a0, a1, 40, rgba(0.2f, 0.22f, 0.25f, 0.9f));
-  c.arc(gx, gy, gr - 6.4f * u, gr - 5.2f * u, a0, lerpf(a0, a1, rp), std::max(2, static_cast<int>(40.f * rp)), rp > 0.8f ? rgba(0.95f, 0.2f, 0.15f, 0.95f) : rgba(0.4f, 0.8f, 1.f, 0.95f));
+  glass(btnCam_, 3.2f * u, false, accent);
+  {
+    const float cx = btnCam_.cx(), cy = btnCam_.cy();
+    c_.roundRect(cx - 3.4f * u, cy - 2.0f * u, 4.8f * u, 4.0f * u, 0.9f * u, rgba(1.f, 1.f, 1.f, 0.92f));
+    c_.tri(cx + 1.9f * u, cy, cx + 3.8f * u, cy - 1.9f * u, cx + 3.8f * u, cy + 1.9f * u, rgba(1.f, 1.f, 1.f, 0.92f));
+  }
+  glass(btnLow_, 3.2f * u, s.lowRange, kBlue);
+  c_.text("4LO", btnLow_.cx(), btnLow_.cy() - 1.5f * u, std::max(1.f, std::floor(u * 0.42f)), rgba(1.f, 1.f, 1.f, s.lowRange ? 1.f : 0.85f), true);
 
-  char buf[32];
-  std::snprintf(buf, sizeof(buf), "%d", static_cast<int>(s.speedKmh + 0.5f));
-  const float big = std::max(2.f, std::floor(u * 1.05f));
-  c.text(buf, gx, gy - 4.5f * big, big, kWhite, true);
-  c.text("KM/H", gx, gy + 4.5f * u, std::max(1.f, std::floor(u * 0.42f)), rgba(1.f, 1.f, 1.f, 0.7f), true);
-  if (s.gear < 0) std::snprintf(buf, sizeof(buf), "R");
-  else std::snprintf(buf, sizeof(buf), "D%d", s.gear);
-  c.text(buf, gx, gy + 9.f * u, std::max(1.f, std::floor(u * 0.6f)), orange, true);
+  // ---- dial speedometer (bottom centre)
+  {
+    const float gx = fw * 0.5f, gy = fh - 17.5f * u, R = 17.f * u;
+    const float a0 = 225.f * kDeg, a1 = -45.f * kDeg;
+    c_.disc(gx, gy + 0.5f * u, R + 1.4f * u, 44, rgba(0.f, 0.f, 0.f, 0.20f), rgba(0.f, 0.f, 0.f, 0.20f));
+    c_.disc(gx, gy, R, 44, rgba(0.04f, 0.06f, 0.09f, 0.58f), rgba(0.04f, 0.06f, 0.09f, 0.58f));
+    c_.arc(gx, gy, R - 0.28f * u, R, 0.f, 2.f * kPi, 48, rgba(1.f, 1.f, 1.f, 0.22f));
 
-  // ---- trip meter (top left)
-  std::snprintf(buf, sizeof(buf), "%.2f KM", static_cast<double>(s.odometerKm));
-  c.roundRect(2.f * u, 2.f * u, 26.f * u, 6.f * u, 1.5f * u, rgba(0.f, 0.f, 0.f, 0.4f));
-  c.text(buf, 4.f * u, 3.6f * u, std::max(1.f, std::floor(u * 0.5f)), kWhite);
-  (void)s.cameraMode;
+    const int N = 36;
+    const float sp = saturate(s.speedKmh / 140.f);
+    for (int i = 0; i <= N; ++i) {
+      const float f = static_cast<float>(i) / static_cast<float>(N);
+      const float a = lerpf(a0, a1, f);
+      const bool major = (i % 6) == 0;
+      Vec3 col = f < 0.55f ? lerp(kCyan, kAmber, f / 0.55f) : lerp(kAmber, kRed, (f - 0.55f) / 0.45f);
+      const bool lit = f <= sp + 0.001f;
+      const uint32_t cc = lit ? rgba(col, 1.f) : rgba(1.f, 1.f, 1.f, 0.16f);
+      const float r0 = R - (major ? 3.6f : 2.7f) * u, r1 = R - 1.0f * u;
+      c_.line(gx + r0 * std::cos(a), gy - r0 * std::sin(a), gx + r1 * std::cos(a), gy - r1 * std::sin(a), major ? 0.55f * u : 0.38f * u, cc);
+    }
+    // rpm arc
+    const float rp = saturate((s.rpm - 800.f) / 5800.f);
+    c_.arc(gx, gy, R - 5.6f * u, R - 5.0f * u, a0, a1, 40, rgba(1.f, 1.f, 1.f, 0.14f));
+    if (rp > 0.01f) c_.arc(gx, gy, R - 5.6f * u, R - 5.0f * u, a0, lerpf(a0, a1, rp), std::max(2, static_cast<int>(40.f * rp)), rp > 0.82f ? rgba(kRed, 1.f) : rgba(kCyan, 0.95f));
 
-  rn.drawScreenBatch(kViewUi, c.b, true);
+    std::snprintf(buf, sizeof(buf), "%d", static_cast<int>(s.speedKmh + 0.5f));
+    const float big = std::max(2.f, std::floor(u * 0.92f));
+    c_.text(buf, gx, gy - 6.0f * big, big, rgba(1.f, 1.f, 1.f, 1.f), true);
+    c_.text("KM/H", gx, gy + 3.8f * u, std::max(1.f, std::floor(u * 0.36f)), rgba(1.f, 1.f, 1.f, 0.65f), true);
+
+    // gear chip
+    const Rect chip{gx - 5.f * u, gy + 8.f * u, 10.f * u, 4.6f * u};
+    c_.roundRect(chip.x, chip.y, chip.w, chip.h, 2.3f * u, rgba(1.f, 1.f, 1.f, 0.12f));
+    if (s.gear < 0) std::snprintf(buf, sizeof(buf), "R");
+    else std::snprintf(buf, sizeof(buf), "D%d", s.gear);
+    c_.text(buf, chip.cx(), chip.y + 0.95f * u, std::max(1.f, std::floor(u * 0.40f)), s.gear < 0 ? rgba(kAmber, 1.f) : rgba(accent, 1.f), true);
+  }
+
+  // ---- top-left: trip + FPS pills
+  {
+    const Rect trip{2.f * u, 2.f * u, 25.f * u, 6.6f * u};
+    glass(trip, 3.3f * u, false, accent);
+    std::snprintf(buf, sizeof(buf), "%.2f KM", static_cast<double>(s.odometerKm));
+    c_.text(buf, trip.cx(), trip.y + 1.45f * u, std::max(1.f, std::floor(u * 0.50f)), rgba(1.f, 1.f, 1.f, 0.95f), true);
+
+    const Rect fpsR{29.f * u, 2.f * u, 21.f * u, 6.6f * u};
+    glass(fpsR, 3.3f * u, false, accent);
+    const Vec3 fc = s.fps >= 50.f ? kGreen : (s.fps >= 30.f ? kAmber : kRed);
+    c_.disc(fpsR.x + 3.2f * u, fpsR.cy(), 0.9f * u, 10, rgba(fc, 1.f), rgba(fc, 1.f));
+    std::snprintf(buf, sizeof(buf), "%d", static_cast<int>(s.fps + 0.5f));
+    const float px = std::max(1.f, std::floor(u * 0.50f));
+    c_.text(buf, fpsR.x + 5.2f * u, fpsR.y + 1.45f * u, px, rgba(1.f, 1.f, 1.f, 0.97f), false);
+    c_.text("FPS", fpsR.x + fpsR.w - 1.8f * u - c_.textWidth("FPS", px * 0.8f), fpsR.y + 1.9f * u, px * 0.8f, rgba(1.f, 1.f, 1.f, 0.6f), false);
+    // thin bar: fps / 60
+    const float bw = fpsR.w - 5.f * u, bx = fpsR.x + 2.5f * u, by = fpsR.y + fpsR.h + 0.7f * u;
+    c_.roundRect(bx, by, bw, 0.7f * u, 0.35f * u, rgba(0.f, 0.f, 0.f, 0.35f));
+    c_.roundRect(bx, by, std::max(0.7f * u, bw * saturate(s.fps / 60.f)), 0.7f * u, 0.35f * u, rgba(fc, 0.95f));
+  }
+
+  rn.drawScreenBatch(kViewUi, c_.b, true);
 }
 
 }  // namespace jeep
